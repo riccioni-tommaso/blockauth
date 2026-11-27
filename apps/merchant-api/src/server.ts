@@ -11,6 +11,7 @@ import {
   serializePolicyState,
   signAgentRequest,
 } from "@blockauth/sdk";
+import { runAutonomousAgent } from "./agent.js";
 import { CONFIG, connection, loadDemoActors } from "./config.js";
 import { explorerTxUrl, listEvents, recordEvent } from "./events.js";
 import {
@@ -63,6 +64,12 @@ app.get("/health", async (_req, res) => {
         pollar: {
           appId: CONFIG.pollarAppId || null,
           mcpConfigured: Boolean(CONFIG.pollarMcpToken),
+          mcpEndpoint: CONFIG.pollarMcpUrl,
+        },
+        agent: {
+          enabled: Boolean(CONFIG.groqApiKey),
+          chatModel: CONFIG.groqChatModel,
+          guardModel: CONFIG.groqGuardModel,
         },
       },
     });
@@ -129,7 +136,7 @@ app.post(
   blockauthGuard({
     rail: "x402",
     resolveIntent: (req) => ({
-      amount: parseBigIntField(req.body?.amountAtomic, 500_000n), // default 0.50 USDC
+      amount: parseBigIntField(req.body?.amountAtomic, 500_000n),
       scope: SCOPES.X402_PAY,
       action: `x402:${req.body?.asset || "SOL-USD-ALPHA"}`,
     }),
@@ -211,7 +218,7 @@ app.post(
   }
 );
 
-// 6. RAIL 2 — Pollar Payment & MCP Proxy (guarded by the SAME AgentPolicy PDA)
+// 6. RAIL 2 — Live Pollar MCP & Cross-Chain Payment Gateway
 app.post(
   "/api/pollar/execute",
   blockauthGuard({
@@ -222,18 +229,18 @@ app.post(
         return {
           amount: parseBigIntField(req.body?.amountAtomic, 0n),
           scope: SCOPES.MCP_WRITE,
-          action: `pollar:${action}`,
+          action: `pollar:${action}:${req.body?.mcpTool || "write"}`,
         };
       }
       if (action === "mcp_read") {
         return {
           amount: parseBigIntField(req.body?.amountAtomic, 0n),
           scope: SCOPES.MCP_READ,
-          action: `pollar:${action}`,
+          action: `pollar:${action}:${req.body?.mcpTool || "whoami"}`,
         };
       }
       return {
-        amount: parseBigIntField(req.body?.amountAtomic, 1_000_000n), // default 1.00 USDC
+        amount: parseBigIntField(req.body?.amountAtomic, 1_000_000n),
         scope: SCOPES.POLLAR_PAY,
         action: `pollar:${action}`,
       };
@@ -254,6 +261,8 @@ app.post(
           amountAtomic: ctx.amount,
           recipient: req.body?.recipient,
           mcpMethod: req.body?.mcpMethod,
+          mcpTool: req.body?.mcpTool,
+          mcpArgs: req.body?.mcpArgs,
           mcpParams: req.body?.mcpParams,
         }),
         commitOnChainAuditSpend(ctx, actors.guardian),
@@ -263,7 +272,7 @@ app.post(
         rail: pollarAction === "pollar_pay" ? "pollar" : "mcp",
         action: ctx.action,
         status: "ALLOW",
-        reasonCode: "AUTHORIZED_POLLAR_EXECUTION",
+        reasonCode: "AUTHORIZED_POLLAR_LIVE_EXECUTION",
         amount: ctx.amount.toString(),
         scope: ctx.scope,
         txSignature: audit.txSignature,
@@ -292,7 +301,37 @@ app.post(
   }
 );
 
-// 7. GUARDIAN — Autonomous Circuit-Breaker (called by Red-Team Arena on prompt injection)
+// 7. AUTONOMOUS AI AGENT — Groq LLM Tool-Calling + Meta Prompt Guard 2 -> Solana PDA
+app.post("/api/agent/chat", async (req, res) => {
+  try {
+    const prompt = String(req.body?.prompt || "").trim();
+    if (!prompt) {
+      res.status(400).json({ ok: false, reason: "Missing 'prompt' field" });
+      return;
+    }
+
+    const result = await runAutonomousAgent({
+      prompt,
+      autoTripGuardian: req.body?.autoTripGuardian !== false,
+      bypassPromptGuard: req.body?.bypassPromptGuard === true,
+    });
+
+    const status = result.circuitBreakerTripped
+      ? 403
+      : result.ok
+        ? 200
+        : 403;
+    res.status(status).json(result);
+  } catch (err) {
+    console.error("[agent/chat] error:", err);
+    res.status(500).json({
+      ok: false,
+      reason: err instanceof Error ? err.message : "Autonomous agent execution failed",
+    });
+  }
+});
+
+// 8. GUARDIAN — Autonomous Circuit-Breaker
 app.post("/api/guardian/trip", async (req, res) => {
   const started = performance.now();
   try {
@@ -352,7 +391,7 @@ app.post("/api/guardian/trip", async (req, res) => {
   }
 });
 
-// 8. OWNER — Instant Kill-Switch (for CLI / Red-Team Arena demo control)
+// 9. OWNER — Instant Kill-Switch
 app.post("/api/owner/kill", async (req, res) => {
   const started = performance.now();
   try {
@@ -403,7 +442,7 @@ app.post("/api/owner/kill", async (req, res) => {
   }
 });
 
-// 9. OWNER — Reset Policy & Clear Circuit-Breaker (1-click demo reset)
+// 10. OWNER — Reset Policy & Clear Circuit-Breaker
 app.post("/api/owner/reset", async (req, res) => {
   const started = performance.now();
   try {
@@ -465,7 +504,7 @@ app.post("/api/owner/reset", async (req, res) => {
   }
 });
 
-// 10. DEMO SIGNER — Signs headers server-side as treasury-bot-01 (keeps agent key off browser)
+// 11. DEMO SIGNER — Signs headers server-side as treasury-bot-01
 app.post("/api/demo/sign", async (req, res) => {
   try {
     const method = String(req.body?.method || "POST").toUpperCase();
@@ -520,8 +559,9 @@ app.post("/api/demo/sign", async (req, res) => {
 });
 
 app.listen(CONFIG.port, () => {
-  console.log(`\nBlockAuth Dual-Rail Gateway running on http://localhost:${CONFIG.port}`);
+  console.log(`\nBlockAuth Dual-Rail + AI Agent Gateway running on http://localhost:${CONFIG.port}`);
   console.log(`Program ID: ${CONFIG.programId.toBase58()}`);
   console.log(`Demo PDA:   ${demoPda.toBase58()}`);
-  console.log(`RPC:        ${CONFIG.rpcUrl.replace(/api-key=[^&]+/, "api-key=***")}\n`);
+  console.log(`Pollar MCP: ${CONFIG.pollarMcpToken ? "LIVE" : "NOT SET"} (appId=${CONFIG.pollarAppId})`);
+  console.log(`Groq Agent: ${CONFIG.groqApiKey ? `${CONFIG.groqChatModel} + ${CONFIG.groqGuardModel}` : "NOT SET"}\n`);
 });

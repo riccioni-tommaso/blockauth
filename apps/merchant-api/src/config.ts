@@ -33,10 +33,16 @@ export const CONFIG = {
     process.env.USDC_DEVNET_MINT?.trim() ||
     "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
   pollarAppId: process.env.POLLAR_APP_ID?.trim() || "",
+  pollarPublishableKey:
+    process.env.NEXT_PUBLIC_POLLAR_PUBLISHABLE_KEY?.trim() || "",
   pollarSecretKey: process.env.POLLAR_SECRET_KEY?.trim() || "",
   pollarMcpToken: process.env.POLLAR_MCP_TOKEN?.trim() || "",
   pollarMcpUrl: "https://mcp.api.pollar.xyz/mcp",
   pollarServerApiUrl: "https://server.api.pollar.xyz",
+  groqApiKey: process.env.GROQ_API_KEY?.trim() || "",
+  groqChatModel: process.env.GROQ_CHAT_MODEL?.trim() || "openai/gpt-oss-20b",
+  groqGuardModel:
+    process.env.GROQ_GUARD_MODEL?.trim() || "meta-llama/llama-prompt-guard-2-86m",
 } as const;
 
 export const connection = new Connection(CONFIG.rpcUrl, "confirmed");

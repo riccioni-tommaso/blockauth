@@ -1,7 +1,13 @@
 import crypto from "node:crypto";
 
-export type EventRail = "x402" | "pollar" | "mcp" | "control";
-export type EventStatus = "ALLOW" | "DENY" | "KILL" | "CIRCUIT_BREAKER" | "RESET" | "PAYMENT_REQUIRED";
+export type EventRail = "x402" | "pollar" | "mcp" | "agent" | "control";
+export type EventStatus =
+  | "ALLOW"
+  | "DENY"
+  | "KILL"
+  | "CIRCUIT_BREAKER"
+  | "RESET"
+  | "PAYMENT_REQUIRED";
 
 export interface TelemetryEvent {
   id: string;
