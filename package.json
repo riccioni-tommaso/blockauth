@@ -1,0 +1,12 @@
+{
+  "name": "blockauth-monorepo",
+  "private": true,
+  "scripts": {
+    "build:sdk": "pnpm --filter @blockauth/sdk build",
+    "test:sdk": "pnpm --filter @blockauth/sdk test",
+    "test:program": "cargo test",
+    "bootstrap": "pnpm --filter @blockauth/merchant-api bootstrap",
+    "dev:api": "pnpm --filter @blockauth/merchant-api dev",
+    "e2e": "pnpm --filter @blockauth/merchant-api e2e"
+  }
+}
