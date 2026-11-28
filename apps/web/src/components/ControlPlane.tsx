@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { triggerKillSwitch, resetAgent } from "@/lib/api";
 
 interface ControlPlaneProps {
@@ -9,6 +9,8 @@ interface ControlPlaneProps {
   ownerWallet: string | null;
   onActionComplete: () => Promise<void>;
 }
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
 function formatUsdc(atomic: string | number | undefined): string {
   const val = Number(atomic || 0) / 1_000_000;
@@ -21,7 +23,7 @@ export default function ControlPlane({
   ownerWallet,
   onActionComplete,
 }: ControlPlaneProps) {
-  const [loading, setLoading] = useState<"kill" | "reset" | null>(null);
+  const [loading, setLoading] = useState<"kill" | "reset" | "update" | null>(null);
   const [lastTxUrl, setLastTxUrl] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
@@ -31,6 +33,20 @@ export default function ControlPlane({
   const isCircuitBroken = Boolean(
     p.circuitBroken || p.circuitBreakerTripped || p.frozen
   );
+
+  const currentPerTx = Number(p.maxPerTx ?? p.perTxLimit ?? 5_000_000) / 1_000_000;
+  const currentDaily = Number(p.dailyLimit ?? p.maxDailyAmount ?? 20_000_000) / 1_000_000;
+
+  const [perTxInput, setPerTxInput] = useState<string>(currentPerTx.toString());
+  const [dailyInput, setDailyInput] = useState<string>(currentDaily.toString());
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (!dirty) {
+      setPerTxInput(currentPerTx.toString());
+      setDailyInput(currentDaily.toString());
+    }
+  }, [currentPerTx, currentDaily, dirty]);
 
   let statusLabel = "ACTIVE";
   let statusStyle = "bg-emerald-500/20 text-emerald-400 border-emerald-500/40";
@@ -79,9 +95,62 @@ export default function ControlPlane({
     try {
       const res = await resetAgent();
       if (res?.explorerUrl) setLastTxUrl(res.explorerUrl);
+      setDirty(false);
       await onActionComplete();
     } catch (err: any) {
       setActionMsg(err?.message || "Reset failed. Check if API is running.");
+    } finally {
+      setLoading(null);
+    }
+  }
+
+  async function handleUpdateLimits(e: React.FormEvent) {
+    e.preventDefault();
+    const perTxVal = Number(perTxInput);
+    const dailyVal = Number(dailyInput);
+
+    if (!Number.isFinite(perTxVal) || perTxVal <= 0 || !Number.isFinite(dailyVal) || dailyVal <= 0) {
+      setActionMsg("Enter valid positive USDC amounts.");
+      return;
+    }
+    if (perTxVal > dailyVal) {
+      setActionMsg("Max Per-Tx Limit cannot exceed 24h Daily Limit.");
+      return;
+    }
+
+    setLoading("update");
+    setActionMsg(null);
+    try {
+      if (ownerWallet && window.solana?.signMessage) {
+        const msg = new TextEncoder().encode(
+          `BlockAuth Policy Update\nAgent: treasury-bot-01\nMaxPerTx: $${perTxVal} USDC\nDailyLimit: $${dailyVal} USDC\nTimestamp: ${Date.now()}`
+        );
+        await window.solana.signMessage(msg, "utf8");
+      }
+
+      const maxPerTxAtomic = Math.round(perTxVal * 1_000_000).toString();
+      const dailyLimitAtomic = Math.round(dailyVal * 1_000_000).toString();
+
+      const resp = await fetch(`${API_BASE}/api/owner/reset`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          maxPerTx: maxPerTxAtomic,
+          dailyLimit: dailyLimitAtomic,
+        }),
+      });
+
+      const res = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(res?.error || `HTTP ${resp.status}`);
+      }
+
+      if (res?.explorerUrl) setLastTxUrl(res.explorerUrl);
+      setDirty(false);
+      setActionMsg(`Policy updated on-chain: $${perTxVal.toFixed(2)} per-tx / $${dailyVal.toFixed(2)} daily.`);
+      await onActionComplete();
+    } catch (err: any) {
+      setActionMsg(err?.message || "Policy update failed.");
     } finally {
       setLoading(null);
     }
@@ -132,6 +201,56 @@ export default function ControlPlane({
           </p>
         </div>
       </div>
+
+      <form
+        onSubmit={handleUpdateLimits}
+        className="mt-4 rounded-lg border border-slate-800 bg-slate-950/70 p-3.5"
+      >
+        <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+          Edit On-Chain Spend Limits
+        </p>
+        <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="block text-xs text-slate-400">
+            Max Per-Tx (USDC)
+            <input
+              type="number"
+              step="0.5"
+              min="0.5"
+              value={perTxInput}
+              onChange={(e) => {
+                setDirty(true);
+                setPerTxInput(e.target.value);
+              }}
+              className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm text-white focus:border-cyan-500 focus:outline-none"
+            />
+          </label>
+          <label className="block text-xs text-slate-400">
+            24h Daily Limit (USDC)
+            <input
+              type="number"
+              step="1"
+              min="1"
+              value={dailyInput}
+              onChange={(e) => {
+                setDirty(true);
+                setDailyInput(e.target.value);
+              }}
+              className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm text-white focus:border-cyan-500 focus:outline-none"
+            />
+          </label>
+        </div>
+        <button
+          type="submit"
+          disabled={loading !== null}
+          className="mt-3 w-full rounded-lg bg-cyan-600 px-4 py-2 text-xs font-bold uppercase tracking-wide text-white transition hover:bg-cyan-500 disabled:opacity-50"
+        >
+          {loading === "update"
+            ? "UPDATING ON SOLANA DEVNET..."
+            : ownerWallet
+            ? "SIGN & APPLY LIMITS ON-CHAIN"
+            : "APPLY LIMITS ON-CHAIN"}
+        </button>
+      </form>
 
       <div className="mt-4">
         <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">

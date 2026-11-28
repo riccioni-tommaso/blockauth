@@ -184,7 +184,7 @@ export default function BlockAuthDashboard() {
               </div>
               <div className="mt-6 flex items-center justify-between font-mono text-xs text-cyan-300">
                 <span>
-                  ${formatUsdc(p.spentToday ?? 0)} / ${formatUsdc(p.dailyLimit ?? 20_000_000)} USDC
+                  ${formatUsdc(p.spentToday ?? p.dailySpent ?? 0)} / ${formatUsdc(p.dailyLimit ?? p.maxDailyAmount ?? 20_000_000)} USDC
                 </span>
                 <span className="transition group-hover:translate-x-1">→</span>
               </div>
@@ -435,7 +435,7 @@ export default function BlockAuthDashboard() {
                 ● {statusLabel}
               </span>
               <span className="font-mono text-xs text-slate-300">
-                24h Spend: ${formatUsdc(p.spentToday ?? 0)} / ${formatUsdc(p.dailyLimit ?? 20_000_000)} USDC
+                24h Spend: ${formatUsdc(p.spentToday ?? p.dailySpent ?? 0)} / ${formatUsdc(p.dailyLimit ?? p.maxDailyAmount ?? 20_000_000)} USDC
               </span>
               <span className="font-mono text-xs text-slate-400">
                 Nonce: {p.txCount ?? p.nonce ?? 0}
