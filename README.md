@@ -44,7 +44,7 @@ flowchart TD
 ### Key Security Controls
 
 * **On-Chain Policy PDA (Solana Devnet / Anchor):** Stores `maxPerTx`, `dailyLimit`, `spentToday`, `txCount` (nonce), `allowedScopes` bitmask (`X402_PAY = 1`, `POLLAR_PAY = 2`, `MCP_READ = 4`, `MCP_WRITE = 8`), `isActive`, and circuit-breaker state.
-* **Two-Stage AI Defense:** Incoming prompts are screened first by **Meta Llama Prompt Guard 2** on Groq before reaching the autonomous **gpt-oss-20b** model. High-risk prompt injections trip the on-chain circuit-breaker automatically without exposing tools or funds.
+* **Two-Stage AI Defense:** Incoming prompts are screened first by **Meta Llama Prompt Guard 2** (`meta-llama/llama-prompt-guard-2-86m`) on Groq before reaching the autonomous **gpt-oss-20b** model. High-risk prompt injections trip the on-chain circuit-breaker automatically via `trigger_circuit_breaker` without exposing tools or funds.
 * **Spend Caps & Scope Bitmasks:** Every x402 or Pollar MCP request is checked against per-transaction and 24-hour USDC caps as well as allowed bitmask scopes, returning `HTTP 403` on violations or replay attempts.
 * **Kill-Switch, Reset & Audit Export:** Owners can halt or re-arm the agent (`spentToday` is preserved across resets to prevent daily cap bypass) and export live audit logs as **JSON** or **CSV**.
 
@@ -53,7 +53,7 @@ flowchart TD
 ## Tech Stack
 
 * **On-Chain:** Solana Devnet, Anchor, TypeScript SDK (`@blockauth/sdk`)
-* **AI & Security:** Groq API (`meta-llama/llama-prompt-guard-2` + `gpt-oss-20b`)
+* **AI & Security:** Groq API (`meta-llama/llama-prompt-guard-2-86m` + `gpt-oss-20b`)
 * **Agent & Payment Rails:** x402 protocol, Pollar MCP
 * **Frontend & API:** Next.js (`apps/web`), Merchant & Gateway API (`apps/merchant-api`)
 
@@ -61,8 +61,20 @@ flowchart TD
 
 ## Running Locally
 
+### 1. Environment Variables
+Copy `.env.example` to `.env` (if present) and configure your keys:
+
+| Variable | Description |
+| :--- | :--- |
+| `GROQ_API_KEY` | Groq API key for Prompt Guard 2 and autonomous agent reasoning |
+| `POLLAR_API_KEY` | Pollar MCP API key for live tool execution |
+| `SOLANA_RPC_URL` | Solana Devnet RPC endpoint (defaults to `https://api.devnet.solana.com`) |
+| `NEXT_PUBLIC_API_URL` | Gateway API URL for the web dashboard (defaults to `http://localhost:4000`) |
+
+### 2. Start Services
+
 ```bash
 pnpm install
-pnpm dev:api
-pnpm --filter web dev
+pnpm dev:api            # Starts Merchant & Security Gateway on http://localhost:4000
+pnpm --filter web dev   # Starts Next.js Control Plane UI on http://localhost:3000
 ```
