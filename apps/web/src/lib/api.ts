@@ -21,12 +21,20 @@ export async function fetchEvents(limit = 30) {
 }
 
 export async function triggerKillSwitch() {
-  const res = await fetch(`${API_BASE}/api/owner/kill`, { method: "POST" });
+  const res = await fetch(`${API_BASE}/api/owner/kill`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
   return res.json();
 }
 
 export async function resetAgent() {
-  const res = await fetch(`${API_BASE}/api/owner/reset`, { method: "POST" });
+  const res = await fetch(`${API_BASE}/api/owner/reset`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
   return res.json();
 }
 
@@ -48,11 +56,17 @@ export async function executeSignedDemoAction(
   bodyPayload: Record<string, unknown>,
   overrideNonce?: string
 ) {
+  const { scope, ...requestBody } = bodyPayload;
+
   const signRes = await fetch(`${API_BASE}/api/demo/sign`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      ...bodyPayload,
+      method: "POST",
+      path: endpoint,
+      amountAtomic: String(requestBody.amountAtomic ?? "0"),
+      scope: Number(scope ?? 1),
+      body: requestBody,
       ...(overrideNonce !== undefined ? { overrideNonce } : {}),
     }),
   });
@@ -64,7 +78,7 @@ export async function executeSignedDemoAction(
       "Content-Type": "application/json",
       ...(signData.headers || {}),
     },
-    body: JSON.stringify(bodyPayload),
+    body: JSON.stringify(requestBody),
   });
 
   return { status: execRes.status, data: await execRes.json() };

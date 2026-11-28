@@ -23,9 +23,9 @@ export default function ControlPlane({
   const [lastTxUrl, setLastTxUrl] = useState<string | null>(null);
 
   const p = policy?.policy || policy || {};
-  const isKilled = Boolean(p.isKilled || p.killed || p.revoked);
+  const isKilled = p.isActive === false || Boolean(p.isKilled || p.killed || p.revoked);
   const isCircuitBroken = Boolean(
-    p.circuitBreakerTripped || p.circuitBroken || p.frozen
+    p.circuitBroken || p.circuitBreakerTripped || p.frozen
   );
 
   let statusLabel = "ACTIVE";
@@ -38,16 +38,15 @@ export default function ControlPlane({
     statusStyle = "bg-amber-500/20 text-amber-400 border-amber-500/40";
   }
 
-  const dailySpent = Number(p.dailySpent ?? p.spentToday ?? 0);
+  const dailySpent = Number(p.spentToday ?? p.dailySpent ?? 0);
   const dailyLimit = Number(p.dailyLimit ?? p.maxDailyAmount ?? 20_000_000);
   const pct = dailyLimit > 0 ? Math.min(100, (dailySpent / dailyLimit) * 100) : 0;
 
+  const pda = health?.demoActors?.pda || health?.pda;
   const explorerUrl =
-    p.explorerUrl ||
     policy?.explorerUrl ||
-    (health?.pda
-      ? `https://explorer.solana.com/address/${health.pda}?cluster=devnet`
-      : null);
+    p.explorerUrl ||
+    (pda ? `https://explorer.solana.com/address/${pda}?cluster=devnet` : null);
 
   async function handleKill() {
     setLoading("kill");
@@ -87,7 +86,6 @@ export default function ControlPlane({
         </span>
       </div>
 
-      {/* Daily Spend Progress */}
       <div className="mt-4">
         <div className="flex justify-between text-sm">
           <span className="text-slate-400">24h Spend Volume</span>
@@ -103,12 +101,11 @@ export default function ControlPlane({
         </div>
       </div>
 
-      {/* Metrics Grid */}
       <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
         <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
           <p className="text-xs text-slate-400">Max Per-Tx Limit</p>
           <p className="mt-1 font-mono text-base font-bold text-white">
-            ${formatUsdc(p.perTxLimit ?? p.maxTxAmount ?? 5_000_000)} USDC
+            ${formatUsdc(p.maxPerTx ?? p.perTxLimit ?? 5_000_000)} USDC
           </p>
         </div>
         <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
@@ -119,12 +116,11 @@ export default function ControlPlane({
         </div>
       </div>
 
-      {/* Scope Bitmask Pills */}
       <div className="mt-4">
         <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
           Authorized Scopes
         </p>
-        <div className="flex flex-wrap gap-2 text-xs font-mono">
+        <div className="flex flex-wrap gap-2 font-mono text-xs">
           <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
             ✓ X402_PAY
           </span>
@@ -140,7 +136,6 @@ export default function ControlPlane({
         </div>
       </div>
 
-      {/* Explorer Links */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
         {explorerUrl && (
           <a
@@ -164,7 +159,6 @@ export default function ControlPlane({
         )}
       </div>
 
-      {/* Action Buttons */}
       <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <button
           onClick={handleKill}

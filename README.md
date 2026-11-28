@@ -32,7 +32,7 @@ Built for the **DEV3PACK Solana Hackathon** (Global, AI Agentic, and Pollar trac
 - `programs/blockauth/` — Custom Anchor smart contract (`register_agent`, `update_policy`, `record_authorized_spend`, `trigger_circuit_breaker`, `kill_agent`) + 7 LiteSVM security unit tests.
 - `packages/sdk/` — Shared TypeScript SDK (`@blockauth/sdk`) for PDA derivation, canonical Ed25519 request signing, on-chain policy verification, and instruction builders.
 - `apps/merchant-api/` — Dual-Rail Express gateway (`x402` + live `Pollar MCP` + autonomous `Groq` agent + telemetry feed + 12-scenario live Devnet E2E suite).
-- `apps/web/` — Next.js Control Plane & Red-Team Arena *(in progress)*.
+- `apps/web/` — Next.js Control Plane & Red-Team Arena (Next.js 16 + Tailwind v4 — Control Plane, Groq Agent Arena, Attack Simulator *(in progress)* Live Telemetry)..
 
 ---
 
