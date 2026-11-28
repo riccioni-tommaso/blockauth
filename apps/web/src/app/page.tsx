@@ -6,12 +6,14 @@ import ControlPlane from "@/components/ControlPlane";
 import AgentArena from "@/components/AgentArena";
 import AttackSimulator from "@/components/AttackSimulator";
 import EventTelemetry from "@/components/EventTelemetry";
+import PhantomWalletButton from "@/components/PhantomWalletButton";
 
 export default function BlockAuthDashboard() {
   const [health, setHealth] = useState<any>(null);
   const [policy, setPolicy] = useState<any>(null);
   const [events, setEvents] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [ownerWallet, setOwnerWallet] = useState<string | null>(null);
 
   const refreshAll = useCallback(async () => {
     try {
@@ -70,6 +72,10 @@ export default function BlockAuthDashboard() {
             <span className="rounded-full border border-purple-500/30 bg-purple-500/10 px-3 py-1 text-purple-300">
               Groq Guard {groqEnabled ? "ON" : "READY"}
             </span>
+            <PhantomWalletButton
+              walletAddress={ownerWallet}
+              onWalletChange={setOwnerWallet}
+            />
           </div>
         </div>
       </header>
@@ -87,6 +93,7 @@ export default function BlockAuthDashboard() {
           <ControlPlane
             health={health}
             policy={policy}
+            ownerWallet={ownerWallet}
             onActionComplete={refreshAll}
           />
           <AttackSimulator onActionComplete={refreshAll} />

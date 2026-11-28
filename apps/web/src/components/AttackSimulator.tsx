@@ -77,7 +77,9 @@ export default function AttackSimulator({
     label: string;
     status: number;
     reason: string;
+    raw: any;
   } | null>(null);
+  const [showPayload, setShowPayload] = useState(true);
 
   async function runScenario(item: (typeof SCENARIOS)[number]) {
     setRunningId(item.id);
@@ -92,8 +94,20 @@ export default function AttackSimulator({
         res.data?.error ||
         res.data?.code ||
         (res.status === 200 ? "AUTHORIZED" : "BLOCKED");
-      setLastResult({ label: item.label, status: res.status, reason });
+      setLastResult({
+        label: item.label,
+        status: res.status,
+        reason,
+        raw: res.data,
+      });
       await onActionComplete();
+    } catch (err: any) {
+      setLastResult({
+        label: item.label,
+        status: 0,
+        reason: err?.message || "Network error",
+        raw: null,
+      });
     } finally {
       setRunningId(null);
     }
@@ -137,15 +151,35 @@ export default function AttackSimulator({
       </div>
 
       {lastResult && (
-        <div className="mt-3 flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs">
-          <span className="text-slate-400">{lastResult.label}</span>
-          <span
-            className={
-              lastResult.status === 200 ? "text-emerald-400" : "text-red-400"
-            }
-          >
-            HTTP {lastResult.status} · {lastResult.reason}
-          </span>
+        <div className="mt-3 space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-slate-400">{lastResult.label}</span>
+            <span
+              className={
+                lastResult.status === 200 ? "text-emerald-400" : "text-red-400"
+              }
+            >
+              HTTP {lastResult.status} · {lastResult.reason}
+            </span>
+          </div>
+
+          {lastResult.raw && (
+            <div className="border-t border-slate-800/80 pt-2">
+              <button
+                onClick={() => setShowPayload((v) => !v)}
+                className="text-[11px] text-cyan-400 hover:underline"
+              >
+                {showPayload
+                  ? "▾ Hide Live Gateway / Pollar MCP Payload"
+                  : "▸ Show Live Gateway / Pollar MCP Payload"}
+              </button>
+              {showPayload && (
+                <pre className="mt-1.5 max-h-40 overflow-auto rounded bg-slate-900/90 p-2 text-[11px] text-slate-300">
+                  {JSON.stringify(lastResult.raw, null, 2)}
+                </pre>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

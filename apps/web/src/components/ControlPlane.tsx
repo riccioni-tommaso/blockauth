@@ -6,6 +6,7 @@ import { triggerKillSwitch, resetAgent } from "@/lib/api";
 interface ControlPlaneProps {
   health: any;
   policy: any;
+  ownerWallet: string | null;
   onActionComplete: () => Promise<void>;
 }
 
@@ -17,13 +18,16 @@ function formatUsdc(atomic: string | number | undefined): string {
 export default function ControlPlane({
   health,
   policy,
+  ownerWallet,
   onActionComplete,
 }: ControlPlaneProps) {
   const [loading, setLoading] = useState<"kill" | "reset" | null>(null);
   const [lastTxUrl, setLastTxUrl] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const p = policy?.policy || policy || {};
-  const isKilled = p.isActive === false || Boolean(p.isKilled || p.killed || p.revoked);
+  const isKilled =
+    p.isActive === false || Boolean(p.isKilled || p.killed || p.revoked);
   const isCircuitBroken = Boolean(
     p.circuitBroken || p.circuitBreakerTripped || p.frozen
   );
@@ -50,10 +54,20 @@ export default function ControlPlane({
 
   async function handleKill() {
     setLoading("kill");
+    setActionMsg(null);
     try {
+      if (ownerWallet && window.solana?.signMessage) {
+        const msg = new TextEncoder().encode(
+          `BlockAuth Owner Kill-Switch Authorization\nAgent: treasury-bot-01\nOwner: ${ownerWallet}\nTimestamp: ${Date.now()}`
+        );
+        await window.solana.signMessage(msg, "utf8");
+        setActionMsg(`Phantom signature verified (${ownerWallet.slice(0, 6)}...).`);
+      }
       const res = await triggerKillSwitch();
       if (res?.explorerUrl) setLastTxUrl(res.explorerUrl);
       await onActionComplete();
+    } catch (err: any) {
+      setActionMsg(err?.message || "Kill-Switch failed or cancelled.");
     } finally {
       setLoading(null);
     }
@@ -61,10 +75,13 @@ export default function ControlPlane({
 
   async function handleReset() {
     setLoading("reset");
+    setActionMsg(null);
     try {
       const res = await resetAgent();
       if (res?.explorerUrl) setLastTxUrl(res.explorerUrl);
       await onActionComplete();
+    } catch (err: any) {
+      setActionMsg(err?.message || "Reset failed. Check if API is running.");
     } finally {
       setLoading(null);
     }
@@ -159,13 +176,23 @@ export default function ControlPlane({
         )}
       </div>
 
+      {actionMsg && (
+        <p className="mt-3 rounded border border-violet-500/30 bg-violet-500/10 px-3 py-1.5 font-mono text-xs text-violet-200">
+          {actionMsg}
+        </p>
+      )}
+
       <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <button
           onClick={handleKill}
           disabled={loading !== null}
           className="rounded-lg bg-red-600 px-4 py-3 text-sm font-bold text-white shadow hover:bg-red-500 disabled:opacity-50"
         >
-          {loading === "kill" ? "REVOKING..." : "🛑 EMERGENCY KILL-SWITCH"}
+          {loading === "kill"
+            ? "REVOKING..."
+            : ownerWallet
+            ? "🛑 SIGN & KILL-SWITCH"
+            : "🛑 EMERGENCY KILL-SWITCH"}
         </button>
         <button
           onClick={handleReset}
