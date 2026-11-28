@@ -12,6 +12,13 @@ interface ControlPlaneProps {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
+const SCOPE_DEFS = [
+  { key: "X402_PAY", bit: 1 },
+  { key: "POLLAR_PAY", bit: 2 },
+  { key: "MCP_READ", bit: 4 },
+  { key: "MCP_WRITE", bit: 8 },
+] as const;
+
 function formatUsdc(atomic: string | number | undefined): string {
   const val = Number(atomic || 0) / 1_000_000;
   return val.toFixed(2);
@@ -36,17 +43,25 @@ export default function ControlPlane({
 
   const currentPerTx = Number(p.maxPerTx ?? p.perTxLimit ?? 5_000_000) / 1_000_000;
   const currentDaily = Number(p.dailyLimit ?? p.maxDailyAmount ?? 20_000_000) / 1_000_000;
+  const currentScopes = Number(p.allowedScopes ?? 7); // default: X402_PAY | POLLAR_PAY | MCP_READ
 
   const [perTxInput, setPerTxInput] = useState<string>(currentPerTx.toString());
   const [dailyInput, setDailyInput] = useState<string>(currentDaily.toString());
+  const [scopeMask, setScopeMask] = useState<number>(currentScopes);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     if (!dirty) {
       setPerTxInput(currentPerTx.toString());
       setDailyInput(currentDaily.toString());
+      setScopeMask(currentScopes);
     }
-  }, [currentPerTx, currentDaily, dirty]);
+  }, [currentPerTx, currentDaily, currentScopes, dirty]);
+
+  function toggleScope(bit: number) {
+    setDirty(true);
+    setScopeMask((prev) => prev ^ bit);
+  }
 
   let statusLabel = "ACTIVE";
   let statusStyle = "bg-emerald-500/20 text-emerald-400 border-emerald-500/40";
@@ -104,7 +119,7 @@ export default function ControlPlane({
     }
   }
 
-  async function handleUpdateLimits(e: React.FormEvent) {
+  async function handleUpdatePolicy(e: React.FormEvent) {
     e.preventDefault();
     const perTxVal = Number(perTxInput);
     const dailyVal = Number(dailyInput);
@@ -123,7 +138,7 @@ export default function ControlPlane({
     try {
       if (ownerWallet && window.solana?.signMessage) {
         const msg = new TextEncoder().encode(
-          `BlockAuth Policy Update\nAgent: treasury-bot-01\nMaxPerTx: $${perTxVal} USDC\nDailyLimit: $${dailyVal} USDC\nTimestamp: ${Date.now()}`
+          `BlockAuth Policy Update\nAgent: treasury-bot-01\nMaxPerTx: $${perTxVal} USDC\nDailyLimit: $${dailyVal} USDC\nScopeMask: ${scopeMask}\nTimestamp: ${Date.now()}`
         );
         await window.solana.signMessage(msg, "utf8");
       }
@@ -137,6 +152,7 @@ export default function ControlPlane({
         body: JSON.stringify({
           maxPerTx: maxPerTxAtomic,
           dailyLimit: dailyLimitAtomic,
+          allowedScopes: scopeMask,
         }),
       });
 
@@ -147,7 +163,9 @@ export default function ControlPlane({
 
       if (res?.explorerUrl) setLastTxUrl(res.explorerUrl);
       setDirty(false);
-      setActionMsg(`Policy updated on-chain: $${perTxVal.toFixed(2)} per-tx / $${dailyVal.toFixed(2)} daily.`);
+      setActionMsg(
+        `Policy updated on-chain: $${perTxVal.toFixed(2)} per-tx / $${dailyVal.toFixed(2)} daily / mask ${scopeMask}.`
+      );
       await onActionComplete();
     } catch (err: any) {
       setActionMsg(err?.message || "Policy update failed.");
@@ -203,12 +221,13 @@ export default function ControlPlane({
       </div>
 
       <form
-        onSubmit={handleUpdateLimits}
+        onSubmit={handleUpdatePolicy}
         className="mt-4 rounded-lg border border-slate-800 bg-slate-950/70 p-3.5"
       >
         <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-          Edit On-Chain Spend Limits
+          Edit On-Chain Policy (Limits &amp; Scope Bitmask)
         </p>
+
         <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-xs text-slate-400">
             Max Per-Tx (USDC)
@@ -239,38 +258,49 @@ export default function ControlPlane({
             />
           </label>
         </div>
+
+        <div className="mt-3.5">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Authorized Scopes (Click to Toggle)
+            </span>
+            <span className="font-mono text-[11px] text-slate-500">
+              Bitmask: {scopeMask}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2 font-mono text-xs">
+            {SCOPE_DEFS.map((s) => {
+              const enabled = (scopeMask & s.bit) === s.bit;
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => toggleScope(s.bit)}
+                  className={`rounded border px-2.5 py-1.5 transition ${
+                    enabled
+                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                      : "border-red-500/30 bg-red-500/10 text-red-400 line-through hover:bg-red-500/20"
+                  }`}
+                >
+                  {enabled ? "✓" : "✕"} {s.key}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <button
           type="submit"
           disabled={loading !== null}
-          className="mt-3 w-full rounded-lg bg-cyan-600 px-4 py-2 text-xs font-bold uppercase tracking-wide text-white transition hover:bg-cyan-500 disabled:opacity-50"
+          className="mt-3.5 w-full rounded-lg bg-cyan-600 px-4 py-2 text-xs font-bold uppercase tracking-wide text-white transition hover:bg-cyan-500 disabled:opacity-50"
         >
           {loading === "update"
             ? "UPDATING ON SOLANA DEVNET..."
             : ownerWallet
-            ? "SIGN & APPLY LIMITS ON-CHAIN"
-            : "APPLY LIMITS ON-CHAIN"}
+            ? "SIGN & APPLY POLICY ON-CHAIN"
+            : "APPLY POLICY ON-CHAIN"}
         </button>
       </form>
-
-      <div className="mt-4">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Authorized Scopes
-        </p>
-        <div className="flex flex-wrap gap-2 font-mono text-xs">
-          <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
-            ✓ X402_PAY
-          </span>
-          <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
-            ✓ POLLAR_PAY
-          </span>
-          <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
-            ✓ MCP_READ
-          </span>
-          <span className="rounded border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-red-400 line-through">
-            ✕ MCP_WRITE
-          </span>
-        </div>
-      </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
         {explorerUrl && (

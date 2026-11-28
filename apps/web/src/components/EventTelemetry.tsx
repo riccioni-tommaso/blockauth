@@ -18,19 +18,77 @@ function decisionBadge(label: string): string {
   return "border-red-500/40 bg-red-500/15 text-red-300";
 }
 
+function downloadFile(content: string, filename: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function EventTelemetry({ events }: EventTelemetryProps) {
+  function exportJson() {
+    downloadFile(
+      JSON.stringify(events, null, 2),
+      `blockauth-audit-${Date.now()}.json`,
+      "application/json"
+    );
+  }
+
+  function exportCsv() {
+    const headers = ["timestamp", "rail", "action", "decision", "reason", "latencyMs", "explorerUrl"];
+    const rows = events.map((ev) => {
+      const decision =
+        ev.status || ev.decision || ev.outcome || (ev.allowed === true ? "ALLOW" : "DENY");
+      const vals = [
+        ev.timestamp || "",
+        ev.rail || ev.channel || "sys",
+        ev.action || "",
+        decision,
+        ev.reasonCode || ev.reason || "OK",
+        ev.latencyMs ?? "",
+        ev.explorerUrl || "",
+      ];
+      return vals.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",");
+    });
+    downloadFile(
+      [headers.join(","), ...rows].join("\n"),
+      `blockauth-audit-${Date.now()}.csv`,
+      "text/csv"
+    );
+  }
+
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/80 p-5 shadow-lg">
-      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Real-Time On-Chain & Gateway Feed
+            Real-Time On-Chain &amp; Gateway Feed
           </p>
           <h2 className="text-lg font-bold text-white">Live Audit Telemetry</h2>
         </div>
-        <span className="font-mono text-xs text-slate-400">
-          {events.length} events
-        </span>
+
+        <div className="flex items-center gap-2 font-mono text-xs">
+          <span className="text-slate-400">{events.length} events</span>
+          {events.length > 0 && (
+            <>
+              <button
+                onClick={exportJson}
+                className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-cyan-300 hover:border-cyan-500/50 hover:bg-slate-800"
+              >
+                ↓ JSON
+              </button>
+              <button
+                onClick={exportCsv}
+                className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-emerald-300 hover:border-emerald-500/50 hover:bg-slate-800"
+              >
+                ↓ CSV
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="mt-3 max-h-80 overflow-x-auto overflow-y-auto">
